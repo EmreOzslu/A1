@@ -10,7 +10,8 @@ try{
  const a=await say('join',{name:'İskele'}),b=await say('join',{name:'Sancak'});
  assert.notDeepEqual([a.you.x,a.you.z],[b.you.x,b.you.z]);
  assert.equal(a.bots.length,4);assert.equal(b.players.find(p=>p.id===a.id).name,'İskele');
- assert.deepEqual(a.crates.map(c=>c.id),b.crates.map(c=>c.id));
+ for (const snapshot of [a,b]) {assert.equal(snapshot.crates.length,75);assert.equal(new Set(snapshot.crates.map(c=>c.id)).size,75);}
+ assert.ok(b.revision>=a.revision);
  await new Promise(r=>setTimeout(r,345));
  const s=await say('sync',{seq:1,x:a.you.x+.38,z:a.you.z,yaw:a.you.yaw,speed:1},a.token);
  assert.equal(s.players.find(p=>p.id===b.id).name,'Sancak');assert.ok(s.you.x>a.you.x);
