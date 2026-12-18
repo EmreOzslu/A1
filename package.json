@@ -1,0 +1,1 @@
+{"name":"keelful-ortak-deniz","private":true,"type":"module","scripts":{"test":"node test/worker.test.mjs","start":"node local.mjs","deploy":"wrangler deploy"},"devDependencies":{"wrangler":"^4.102.0"}}
