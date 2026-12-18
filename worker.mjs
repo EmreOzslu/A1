@@ -220,12 +220,12 @@ export class SeaRoom {
 }
 function allowOrigin(req,env){
  const origin=req.headers.get('Origin');
- if(!origin||origin==='null')return null;
  const same=new URL(req.url).origin;
+ if(!origin||origin==='null')return req.headers.get('Sec-Fetch-Site')==='same-origin'?same:null;
  const list=(env.APP_ORIGINS||'').split(',').map(v=>v.trim()).filter(Boolean);
  return origin===same||list.includes(origin)?origin:null;
 }
-const directHeaders={'content-type':'text/html; charset=utf-8','cache-control':'no-store','referrer-policy':'no-referrer','x-content-type-options':'nosniff','content-security-policy':"frame-ancestors 'none'; form-action 'self'"};
+const directHeaders={'content-type':'text/html; charset=utf-8','cache-control':'no-store','referrer-policy':'same-origin','x-content-type-options':'nosniff','content-security-policy':"frame-ancestors 'none'; form-action 'self'"};
 function directForm(note='',status=200){
  const h=`<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ortak Deniz • Doğrudan katıl</title><style>*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 75% 10%,#345c66,#0c2332 68%);min-height:100svh;display:grid;place-items:center;padding:20px;color:#f4e4c7;font:17px/1.45 system-ui}main{width:min(100%,22rem);padding:26px;border:1px solid #d1b17aaa;border-radius:4px 22px;background:#112c39db}h1{font:2.2em Georgia;margin:0 0 7px}p{margin:0 0 16px}label{display:block}input,button{display:block;width:100%;font:inherit;padding:11px;border:1px solid #c0a275;border-radius:4px;margin:7px 0 12px}input{background:#0f2431;color:white}button{background:#edd2a4;color:#102632;cursor:pointer}a{color:#efd4a3}</style></head><body><main><h1>Ortak Deniz</h1><p>İkiniz de bu sayfadan katılın.</p>${note?'<p role="status">'+note+'</p>':''}<form method="post" action="/oyna"><label for="who">Kaptan adı</label><input id="who" name="name" maxlength="28" placeholder="Kaptan" autocomplete="off"><button>Denize açıl</button></form><a href="/">Ana menü</a></main></body></html>`;
  return new Response(h,{status,headers:directHeaders});
@@ -234,7 +234,7 @@ async function directJoin(req,env,u){
  if(req.method==="GET")return directForm();
  if(req.method!=="POST")return directForm("Bu işlem desteklenmiyor.",405);
  const origin=req.headers.get('Origin'),site=req.headers.get('Sec-Fetch-Site');
- if(origin!==u.origin&&(origin||site!=="same-origin"))return directForm("Oyun linkini Safari’de doğrudan açıp tekrar dene.",403);
+ if(origin!==u.origin&&!((!origin||origin==="null")&&site==="same-origin"))return directForm("Oyun linkini Safari’de doğrudan açıp tekrar dene.",403);
  if(!env.SEA_ROOM||!env.ASSETS)return directForm("Oda şu anda hazır değil.",503);
  if(!/^application\/x-www-form-urlencoded(?:;|$)/i.test(req.headers.get("Content-Type")||"")||Number(req.headers.get("Content-Length"))>2048)return directForm("Kaptan adı okunamadı.",400);
  const rd=req.body?.getReader();if(!rd)return directForm("Kaptan adı okunamadı.",400);
