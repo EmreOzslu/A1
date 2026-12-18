@@ -6,7 +6,7 @@ workers_dev = true
 [assets]
 directory = "./public"
 binding = "ASSETS"
-run_worker_first = ["/api/sea/*"]
+run_worker_first = ["/api/sea/*", "/oyna"]
 
 [[durable_objects.bindings]]
 name = "SEA_ROOM"

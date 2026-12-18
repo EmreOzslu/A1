@@ -225,8 +225,40 @@ function allowOrigin(req,env){
  const list=(env.APP_ORIGINS||'').split(',').map(v=>v.trim()).filter(Boolean);
  return origin===same||list.includes(origin)?origin:null;
 }
+const directHeaders={'content-type':'text/html; charset=utf-8','cache-control':'no-store','referrer-policy':'no-referrer','x-content-type-options':'nosniff','content-security-policy':"frame-ancestors 'none'; form-action 'self'"};
+function directForm(note='',status=200){
+ const h=`<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ortak Deniz • Doğrudan katıl</title><style>*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 75% 10%,#345c66,#0c2332 68%);min-height:100svh;display:grid;place-items:center;padding:20px;color:#f4e4c7;font:17px/1.45 system-ui}main{width:min(100%,22rem);padding:26px;border:1px solid #d1b17aaa;border-radius:4px 22px;background:#112c39db}h1{font:2.2em Georgia;margin:0 0 7px}p{margin:0 0 16px}label{display:block}input,button{display:block;width:100%;font:inherit;padding:11px;border:1px solid #c0a275;border-radius:4px;margin:7px 0 12px}input{background:#0f2431;color:white}button{background:#edd2a4;color:#102632;cursor:pointer}a{color:#efd4a3}</style></head><body><main><h1>Ortak Deniz</h1><p>İkiniz de bu sayfadan katılın.</p>${note?'<p role="status">'+note+'</p>':''}<form method="post" action="/oyna"><label for="who">Kaptan adı</label><input id="who" name="name" maxlength="28" placeholder="Kaptan" autocomplete="off"><button>Denize açıl</button></form><a href="/">Ana menü</a></main></body></html>`;
+ return new Response(h,{status,headers:directHeaders});
+}
+async function directJoin(req,env,u){
+ if(req.method==="GET")return directForm();
+ if(req.method!=="POST")return directForm("Bu işlem desteklenmiyor.",405);
+ const origin=req.headers.get('Origin'),site=req.headers.get('Sec-Fetch-Site');
+ if(origin!==u.origin&&(origin||site!=="same-origin"))return directForm("Oyun linkini Safari’de doğrudan açıp tekrar dene.",403);
+ if(!env.SEA_ROOM||!env.ASSETS)return directForm("Oda şu anda hazır değil.",503);
+ if(!/^application\/x-www-form-urlencoded(?:;|$)/i.test(req.headers.get("Content-Type")||"")||Number(req.headers.get("Content-Length"))>2048)return directForm("Kaptan adı okunamadı.",400);
+ const rd=req.body?.getReader();if(!rd)return directForm("Kaptan adı okunamadı.",400);
+ const chunks=[];let size=0;
+ try{while(true){const x=await rd.read();if(x.done)break;size+=x.value.length;if(size>2048){await rd.cancel();return directForm("Kaptan adı çok uzun.",413);}chunks.push(x.value);}}catch{return directForm("Kaptan adı okunamadı.",400);}
+ const text=new TextDecoder().decode(Uint8Array.from(chunks.flatMap(a=>Array.from(a))));
+ const name=normName(new URLSearchParams(text).get("name")||"Kaptan")||"Kaptan";
+ const asset=await env.ASSETS.fetch(new Request(new URL("/",u.origin)));
+ if(!asset.ok)return directForm("Oyun dosyası açılmadı.",503);
+ const original=await asset.text();
+ if(!original.includes("kwDirectStart"))return directForm("Oyun sürümü hazırlanıyor, tekrar dene.",503);
+ const room=env.SEA_ROOM.get(env.SEA_ROOM.idFromName('keelful-main-v1'));
+ const hdr={'content-type':'application/json'};
+ const ip=req.headers.get("CF-Connecting-IP");if(ip)hdr["CF-Connecting-IP"]=ip;
+ const res=await room.fetch(new Request(new URL(PATH+"join",u.origin),{method:"POST",headers:hdr,body:JSON.stringify({name})}));
+ const data=await res.json().catch(()=>null);
+ if(!res.ok||!data?.token)return directForm(res.status===429?"Bir dakika bekleyip tekrar dene.":res.status===503?"Oda dolu ya da henüz hazır değil.":"Odaya katılınamadı. Sunucu kodu: "+res.status,res.status);
+ const safe=JSON.stringify(data).replaceAll("<","\\u003c");
+ const body=original.replace("</head>",'<script type="application/json" id="kw-direct-start">'+safe+'</script></head>');
+ return new Response(body,{headers:directHeaders});
+}
 export default {async fetch(req,env){
  const u=new URL(req.url);
+ if(u.pathname==="/oyna")return directJoin(req,env,u);
  if(![PATH+'join',PATH+'sync',PATH+'leave'].includes(u.pathname)){
   return env.ASSETS?env.ASSETS.fetch(req):response({error:'route'},404);
  }

@@ -238,7 +238,7 @@ h1 img{filter:drop-shadow(0 1px 2px #091f33b5) drop-shadow(0 2px 8px #102e494a);
   <div id="menu-online" class="menu-sheet" hidden>
    <h2>Ortak Deniz</h2>
    <form id="kw-online-form"><label for="kw-online-name">Kaptan adı</label><input id="kw-online-name" name="name" type="text" maxlength="28" placeholder="Kaptan" autocomplete="off"><button type="submit" class="menu-main">Ortak denize katıl</button></form>
-   <p id="kw-online-state" role="status">Tek oda · dört bot · açık deniz</p><a id="kw-direct-online" hidden href="https://keelful-ortak-deniz.apple-milk.workers.dev/" target="_blank" rel="noopener" style="color:#f0dcb1">Canlı oyunu aç</a>
+   <a href="/oyna" style="color:#f0dcb1">Doğrudan katıl</a><p id="kw-online-state" role="status">Tek oda · dört bot · açık deniz</p><a id="kw-direct-online" hidden href="https://keelful-ortak-deniz.apple-milk.workers.dev/" target="_blank" rel="noopener" style="color:#f0dcb1">Canlı oyunu aç</a>
    <button class="menu-back" data-menu-back>Ana Menü</button>
   </div>
   <div id="menu-new" class="menu-sheet" hidden>
@@ -6633,11 +6633,32 @@ function kwDrawRoomFleet(dt){
 function kwRoomStatus(message){Pt("#kw-online-state").textContent=message;}
 const kwPublishedSea="https://keelful-ortak-deniz.apple-milk.workers.dev/";
 const kwOnlineEndpoint=(()=>{if(!/^https?:$/.test(location.protocol))return null;return new URL("/api/sea/",location.origin);})();
+function kwRoomLegacy(url,data,token,signal){
+ return new Promise((resolve,reject)=>{
+  if(signal?.aborted){reject(Object.assign(Error("timeout"),{name:"AbortError"}));return;}
+  const xhr=new XMLHttpRequest();
+  xhr.open("POST",url.href,true);xhr.timeout=3800;
+  const abort=()=>xhr.abort();
+  const finish=(err,value)=>{signal?.removeEventListener("abort",abort);if(err)reject(err);else resolve(value);};
+  xhr.setRequestHeader("Content-Type","application/json");
+  if(token)xhr.setRequestHeader("Authorization","Bearer "+token);
+  xhr.onload=()=>{let v;try{v=JSON.parse(xhr.responseText);}catch{} if(xhr.status<200||xhr.status>=300||!v)finish(Error(v?.error||"http_"+xhr.status));else finish(null,v);};
+  xhr.onerror=()=>finish(Error("network_xhr"));xhr.ontimeout=xhr.onabort=()=>finish(Object.assign(Error("timeout"),{name:"AbortError"}));
+  signal?.addEventListener("abort",abort,{once:true});xhr.send(JSON.stringify(data));
+ });
+}
 async function kwRoomRequest(op,data,token,signal,keepalive=false){
  if(!kwOnlineEndpoint)throw Error("offline_file");
- const response=await fetch(new URL(op,kwOnlineEndpoint),{method:"POST",headers:{"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{})},body:JSON.stringify(data),cache:"no-store",credentials:"omit",signal,keepalive});
+ const url=new URL(op,kwOnlineEndpoint);
+ let response;
+ try{
+  response=await fetch(url.href,{method:"POST",headers:{"Content-Type":"application/json",...(token?{Authorization:"Bearer "+token}:{})},body:JSON.stringify(data),cache:"no-store",credentials:"same-origin",signal,...(keepalive?{keepalive:true}:{})});
+ }catch(e){
+  if(op!=="sync"||keepalive||e?.name==="AbortError")throw e;
+  return kwRoomLegacy(url,data,token,signal);
+ }
  const result=await response.json().catch(()=>null);
- if(!response.ok||!result)throw Error(result?.error||"server_unavailable");
+ if(!response.ok||!result)throw Error(result?.error||"http_"+response.status);
  return result;
 }
 function kwScoreMode(online){
@@ -6670,7 +6691,7 @@ Pt("#kw-online-form").addEventListener("submit",async event=>{
  }catch(err){
   kwEndOnline();
   const k=err?.message, same=location.origin===new URL(kwPublishedSea).origin;
-  const clear=k==="room_full"||k==="spawn_busy"?"Oda şu anda dolu. Biraz sonra tekrar dene.":k==="join_rate"?"Çok sık katılma denemesi oldu. Bir dakika bekleyip tekrar dene.":k==="origin_not_allowed"?"Bu önizleme oda bağlantısına izin vermiyor. Oyun linkini Safari’de aç.":!same?"Bu sayfa ortak sunucu değil. Canlı oyun linkini Safari’de aç.":err?.name==="AbortError"?"Sunucu 12 saniye içinde yanıt vermedi. Bağlantını kontrol edip tekrar dene.":"Odaya ulaşılamadı. İnternet bağlantını kontrol edip yeniden dene.";
+  const clear=err?.name==="TypeError"?"Tarayıcı ağ isteğini tamamlayamadı. Aşağıdaki Doğrudan katıl bağlantısını aç.":/^http_\d+$/.test(k||"")?"Sunucu yanıtı: "+k.slice(5)+". Doğrudan katıl bağlantısını dene.":k==="room_full"||k==="spawn_busy"?"Oda şu anda dolu. Biraz sonra tekrar dene.":k==="join_rate"?"Çok sık katılma denemesi oldu. Bir dakika bekleyip tekrar dene.":k==="origin_not_allowed"?"Bu önizleme oda bağlantısına izin vermiyor. Oyun linkini Safari’de aç.":!same?"Bu sayfa ortak sunucu değil. Canlı oyun linkini Safari’de aç.":err?.name==="AbortError"?"Sunucu 12 saniye içinde yanıt vermedi. Bağlantını kontrol edip tekrar dene.":"Odaya ulaşılamadı. İnternet bağlantını kontrol edip yeniden dene.";
   kwRoomStatus(clear);Pt("#kw-direct-online").hidden=same&&k!=="origin_not_allowed";
 
  }finally{clearTimeout(timer);kwJoinBusy=false;}
@@ -7211,7 +7232,22 @@ if(yv){
  const fr=kwFlash.v[3]*kwFarVeil*.21;
  yv.style.background="linear-gradient(180deg, rgba(108,139,150,"+(soft+fr)+") 0%, rgba(112,148,157,"+(soft*.48)+") 29%, rgba(112,148,157,0) 64%)";
 }
-Ut.fog.density+=P.sprayVeil*.007,mt.setAtmosphere?.(Ut.fog.color,Ut.fog.density),yv&&(yv.style.opacity=Math.max(P.front*.30,Math.min(1,kwFrontFog*1.31)).toFixed(3),yv.style.transform=kwStill?"none":"translateX("+Math.sin(At*.15)*.58+"%)"),$e.dataset.weatherId=String(i.weatherIndex),(ag>.18||tp)&&(ag=0,$e.dataset.crates=String(Qs?.items.length??KW_BASE_CRATES),$e.dataset.cargoPicked=String(Pa.total()),$e.dataset.sessionCargo=String(Pa.session()),$e.dataset.rivalCargo=String((Ir?.boats??[]).reduce((M,N)=>M+N.score,0)),$e.dataset.rainCount=String(P.count),$e.dataset.rippleCount=String(P.ripples),$e.dataset.seaReference=KW_REFERENCE_SEA?"enabled":"baseline",$e.dataset.clarity=String((ol.state?.clarity??0).toFixed(3)),$e.dataset.faunaCount=String(ol.state?.fauna?.length??0),$e.dataset.waveSystems=String(mt.systemCount||0));let b={x:at,z:ot,yaw:cn,speed:bi,sim:At,wind:Bt,kwBuoy:kwLookNow,foamField:rp.data,referenceSea:KW_REFERENCE_SEA,kwLamp:kwLampFrame,kwLampRGB:kwKit.rgb,kwRawWick:kwWick*kwOpen,kwDeck,kwStorm:kwFlash.v,kwBolts:kwFlash.b,kwBoltCount:kwFlash.segments,bowFoam:Yh,bowWet:h.bowWet,daylight:d,day:Qf,heave:ep,roll:sg,pitch:qh,goal:jt,sailOn:si||kwJet.result.active,reefs:kwReefViews,coasts:$f(),nearMarks:Zh,vessel:It,paintMarine:ov,marine:ol.state,seaDirector:n,paintSeaDirector:$y,rivals:kwDawn.active||kwDockPreview?[]:kwVisibleRivals(),steamOn:It.steam&&si,crates:kwDawn.active||kwDockPreview?[]:(Qs?.items??[]),light:i,lighting:Ti,sample:mt.sample,spray:lp,weatherShot:P,kwFarVeil,kwBudget:kwBackgroundBudget};kwQuietWorld(At,Ft==="playing",at,ot,i,kwLampFrame[4],Bt);b.kwQuiet=kwQuietCanvas;b.kwBump=kwBumpFx;kwDockFrame(t);if(An)Oi.render(Ut,v);else if((m<.999||!eg)&&Oi.paint(zn,b),m>.001&&eg){let M=$e.clientWidth,N=$e.clientHeight;gv.setTransform($e.width/M,0,0,$e.height/N,0,0),eg(gv,v,{...b,wind:E,weather:E,sailboat:Jt,title:x},M,N,m)}C||AA.step(zn,{x:at,z:ot,t:At,wind:Bt,sample:mt.sample,daylight:d}),tp&&(tp=!1,Pt("#status").textContent="",$e.dataset.ready="true",document.getElementById("cover")?.remove()),Uv.observe(s,performance.now()-e),requestAnimationFrame(Nv)}requestAnimationFrame(Nv);})();
+Ut.fog.density+=P.sprayVeil*.007,mt.setAtmosphere?.(Ut.fog.color,Ut.fog.density),yv&&(yv.style.opacity=Math.max(P.front*.30,Math.min(1,kwFrontFog*1.31)).toFixed(3),yv.style.transform=kwStill?"none":"translateX("+Math.sin(At*.15)*.58+"%)"),$e.dataset.weatherId=String(i.weatherIndex),(ag>.18||tp)&&(ag=0,$e.dataset.crates=String(Qs?.items.length??KW_BASE_CRATES),$e.dataset.cargoPicked=String(Pa.total()),$e.dataset.sessionCargo=String(Pa.session()),$e.dataset.rivalCargo=String((Ir?.boats??[]).reduce((M,N)=>M+N.score,0)),$e.dataset.rainCount=String(P.count),$e.dataset.rippleCount=String(P.ripples),$e.dataset.seaReference=KW_REFERENCE_SEA?"enabled":"baseline",$e.dataset.clarity=String((ol.state?.clarity??0).toFixed(3)),$e.dataset.faunaCount=String(ol.state?.fauna?.length??0),$e.dataset.waveSystems=String(mt.systemCount||0));let b={x:at,z:ot,yaw:cn,speed:bi,sim:At,wind:Bt,kwBuoy:kwLookNow,foamField:rp.data,referenceSea:KW_REFERENCE_SEA,kwLamp:kwLampFrame,kwLampRGB:kwKit.rgb,kwRawWick:kwWick*kwOpen,kwDeck,kwStorm:kwFlash.v,kwBolts:kwFlash.b,kwBoltCount:kwFlash.segments,bowFoam:Yh,bowWet:h.bowWet,daylight:d,day:Qf,heave:ep,roll:sg,pitch:qh,goal:jt,sailOn:si||kwJet.result.active,reefs:kwReefViews,coasts:$f(),nearMarks:Zh,vessel:It,paintMarine:ov,marine:ol.state,seaDirector:n,paintSeaDirector:$y,rivals:kwDawn.active||kwDockPreview?[]:kwVisibleRivals(),steamOn:It.steam&&si,crates:kwDawn.active||kwDockPreview?[]:(Qs?.items??[]),light:i,lighting:Ti,sample:mt.sample,spray:lp,weatherShot:P,kwFarVeil,kwBudget:kwBackgroundBudget};kwQuietWorld(At,Ft==="playing",at,ot,i,kwLampFrame[4],Bt);b.kwQuiet=kwQuietCanvas;b.kwBump=kwBumpFx;kwDockFrame(t);if(An)Oi.render(Ut,v);else if((m<.999||!eg)&&Oi.paint(zn,b),m>.001&&eg){let M=$e.clientWidth,N=$e.clientHeight;gv.setTransform($e.width/M,0,0,$e.height/N,0,0),eg(gv,v,{...b,wind:E,weather:E,sailboat:Jt,title:x},M,N,m)}C||AA.step(zn,{x:at,z:ot,t:At,wind:Bt,sample:mt.sample,daylight:d}),tp&&(tp=!1,Pt("#status").textContent="",$e.dataset.ready="true",document.getElementById("cover")?.remove()),Uv.observe(s,performance.now()-e),requestAnimationFrame(Nv)}requestAnimationFrame(Nv);
+const kwDirectStart=document.querySelector("#kw-direct-start");
+if(kwDirectStart){
+ let a;try{a=JSON.parse(kwDirectStart.textContent);}catch{}
+ kwDirectStart.remove();
+ if(a?.you&&typeof a.token==="string"&&Array.isArray(a.crates)&&Array.isArray(a.bots)&&Array.isArray(a.players)){
+  try{
+   kwSession={token:a.token,name:a.you.name,seq:a.seq||0,crates:a.crates,claim:null,elapsed:.27,lastGood:performance.now(),busy:false,controller:null};
+   kwDockPreview=false;kwDawn.active=false;
+   Fv({id:"online-"+a.id,name:a.you.name,count:a.you.score,x:a.you.x,z:a.you.z,yaw:a.you.yaw});
+   kwPutRoomFleet(a.players,a.bots);
+   history.replaceState(null,"","/?direct=1");
+  }catch(error){kwEndOnline();au("online");kwRoomStatus("Kaptan bağlandı ama oyun sahnesi açılamadı. Hata: "+String(error?.name||"Render").slice(0,32));}
+ }
+}
+})();
 /**
  * @license
  * Copyright 2010-2025 Three.js Authors
